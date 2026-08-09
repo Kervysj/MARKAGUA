@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generador de Marca de Agua para PDF</title>
+    <!-- Cargar la librería pdf-lib desde CDN -->
+    <script src="https://unpkg.com/pdf-lib@1.4.0/dist/pdf-lib.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f7f6;
+            margin: 0;
+            padding: 40px;
+            display: flex;
+            justify-content: center;
+        }
+        .container {
+            background: #ffffff;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            max-width: 500px;
+            width: 100%;
+        }
+        h2 {
+            color: #333333;
+            text-align: center;
+            margin-bottom: 25px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+            color: #555555;
+        }
+        input[type="file"], input[type="text"], input[type="range"] {
+            width: 100%;
+            padding: 10px;
+            box-sizing: border-box;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+        }
+        .range-value {
+            text-align: right;
+            font-size: 14px;
+            color: #666;
+            margin-top: 4px;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 12px;
+            width: 100%;
+            border-radius: 4px;
+            font-size: 16px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        #status {
+            margin-top: 15px;
+            text-align: center;
+            font-weight: bold;
+            color: #28a745;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Marca de Agua para PDF</h2>
+    
+    <div class="form-group">
+        <label for="pdfFile">Seleccionar Archivo PDF:</label>
+        <input type="file" id="pdfFile" accept="application/pdf">
+    </div>
+
+    <div class="form-group">
+        <label for="watermarkText">Texto de la Marca de Agua:</label>
+        <input type="text" id="watermarkText" value="COPIA DERECHO DE AUTOR 04149956831">
+    </div>
+
+    <div class="form-group">
+        <label for="opacityRange">Opacidad:</label>
+        <input type="range" id="opacityRange" min="0.05" max="1.0" step="0.05" value="0.3">
+        <div class="range-value">Valor actual: <span id="opacityVal">0.3</span></div>
+    </div>
+
+    <button id="processBtn">Aplicar Marca y Descargar</button>
+    <div id="status"></div>
+</div>
+
+<script>
+    const opacityRange = document.getElementById('opacityRange');
+    const opacityVal = document.getElementById('opacityVal');
+
+    opacityRange.addEventListener('input', (e) => {
+        opacityVal.textContent = e.target.value;
+    });
+
+    // Función auxiliar para crear una imagen PNG con el texto rotado desde un Canvas
+    function createWatermarkImage(text, opacity) {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Configurar fuente para medir tamaño
+        ctx.font = 'bold 28px Arial';
+        const metrics = ctx.measureText(text);
+        const textWidth = metrics.width;
+        const textHeight = 40;
+
+        // Dar un margen al canvas para la rotación
+        canvas.width = textWidth + 100;
+        canvas.height = 200;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // Aplicar opacidad global en el canvas
+        ctx.globalAlpha = opacity;
+        
+        // Rotar el texto en diagonal
+        ctx.save();
+        ctx.translate(canvas.width / 2, canvas.height / 2);
+        ctx.rotate(-Math.PI / 6); // -30 grados en diagonal
+        
+        ctx.font = 'bold 26px Arial';
+        ctx.fillStyle = 'rgb(40, 40, 40)';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, 0, 0);
+        
+        ctx.restore();
+
+        return canvas.toDataURL('image/png');
+    }
+
+    document.getElementById('processBtn').addEventListener('click', async () => {
+        const fileInput = document.getElementById('pdfFile');
+        const statusDiv = document.getElementById('status');
+        const watermarkText = document.getElementById('watermarkText').value;
+        const opacity = parseFloat(opacityRange.value);
+
+        if (fileInput.files.length === 0) {
+            alert('Por favor, selecciona un archivo PDF primero.');
+            return;
+        }
+
+        statusDiv.style.color = '#007bff';
+        statusDiv.textContent = 'Procesando archivo...';
+
+        try {
+            const file = fileInput.files[0];
+            const arrayBuffer = await file.arrayBuffer();
+
+            const { PDFDocument, degrees } = PDFLib;
+
+            // Cargar el documento PDF
+            const pdfDoc = await PDFDocument.load(arrayBuffer);
+            
+            // Generar la imagen de la marca de agua con la opacidad seleccionada
+            const dataUrl = createWatermarkImage(watermarkText, opacity);
+            const pngImageBytes = await fetch(dataUrl).then(res => res.arrayBuffer());
+            const pngImage = await pdfDoc.embedPng(pngImageBytes);
+
+            const pages = pdfDoc.getPages();
+
+            // Recorrer cada página y estampar la imagen de marca de agua
+            for (let i = 0; i < pages.length; i++) {
+                const page = pages[i];
+                const { width, height } = page.getSize();
+
+                const imgDims = pngImage.scale(0.75);
+
+                page.drawImage(pngImage, {
+                    x: (width - imgDims.width) / 2,
+                    y: (height - imgDims.height) / 2,
+                    width: imgDims.width,
+                    height: imgDims.height,
+                });
+            }
+
+            // Guardar el documento modificado
+            const pdfBytes = await pdfDoc.save();
+
+            // Descargar el archivo resultante automáticamente
+            const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = file.name.replace('.pdf', '_copia.pdf');
+            link.click();
+
+            statusDiv.style.color = '#28a745';
+            statusDiv.textContent = '¡Proceso completado con éxito!';
+        } catch (error) {
+            console.error(error);
+            statusDiv.style.color = '#dc3545';
+            statusDiv.textContent = 'Hubo un error al procesar el PDF.';
+        }
+    });
+</script>
+
+</body>
+</html>
